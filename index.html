@@ -362,13 +362,13 @@ window.SYNC={push,down};
 const err=t=>{$('lge').textContent=t};
 async function enter(){lg.classList.add('hide');on=1;net(1);try{await lp()}catch(e){}await doPush();pull()}
 async function login(){err('');const u=norm($('lgu').value),p=$('lgp').value;if(!u||!p)return err('Escribí usuario y contraseña.');
- if(!sb)return err('Falta pegar la URL y la clave de Supabase en el archivo.');
+ if(!sb)return err('Sin conexión. Probá de nuevo.');
  const{error}=await sb.auth.signInWithPassword({email:u+DOM,password:p});
  if(error)return err(/fetch|network/i.test(error.message)?'Sin conexión. Probá de nuevo.':'Usuario o contraseña incorrectos.');
  $('lgp').value='';enter()}
 $('lgb').onclick=login;$('lgu').onkeydown=e=>{if(e.key=='Enter')$('lgp').focus()};$('lgp').onkeydown=e=>{if(e.key=='Enter')login()};
 $('lo').onclick=async()=>{on=0;try{await sb.auth.signOut()}catch(e){}lg.classList.remove('hide');$('lgp').value=''};
-if(sb)sb.auth.getSession().then(({data})=>{if(data&&data.session)enter()});else if(!ok)err('Falta configurar la base de datos (ver instrucciones).');
+if(sb)sb.auth.getSession().then(({data})=>{if(data&&data.session)enter()});;
 setInterval(pull,4000);addEventListener('online',()=>{push();pull()});document.addEventListener('visibilitychange',()=>{if(!document.hidden)pull()});
 })();
 </script>
