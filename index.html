@@ -320,7 +320,7 @@ setInterval(()=>{if(S.day!==today())render()},20000);
 </script>
 <script>
 // ===== base de datos (Supabase) + login. Pegá acá tus 2 datos del proyecto:
-const SUPA_URL='PEGAR_URL_DEL_PROYECTO',SUPA_KEY='PEGAR_ANON_PUBLIC_KEY',DOM='@f1.app';
+const SUPA_URL='https://mqjfaaotnptonrdperds.supabase.co',SUPA_KEY='sb_publishable_WzEG5gBzBeYDMMMC17nSqg_DEaXbvF_',DOM='@f1.app';
 (function(){
 const lg=$('lg'),ok=/^https:\/\//.test(SUPA_URL)&&!/^PEGAR/.test(SUPA_KEY),sb=ok&&window.supabase?supabase.createClient(SUPA_URL,SUPA_KEY):null;
 let on=0,timer=0,busyP=0,again=0,since={r:'',p:'',l:''},sday='';const SYN={p:{},l:{}},PV=new Map();
