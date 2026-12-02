@@ -75,7 +75,7 @@ label.l{display:block;font-size:12px;color:var(--mu);margin:2px 2px 6px;letter-s
 
 <div id="dia">
 <div class="tabs" id="tabs">
- <button data-t="t0"><i>📋</i>Lista</button><button data-t="t1" class="on"><i>⬇</i>Ingreso</button><button data-t="t2"><i>⬆</i>Egreso</button><button data-t="t3"><i>🧾</i>Planilla</button>
+ <button data-t="t0"><i>📋</i>Lista</button><button data-t="t1" class="on"><i>⬇</i>Ingreso</button><button data-t="t2"><i>⬆</i>Egreso</button><button data-t="t3"><i>🧾</i>Planillas</button>
 </div>
 
 <section id="t0" class="hide">
@@ -86,6 +86,11 @@ label.l{display:block;font-size:12px;color:var(--mu);margin:2px 2px 6px;letter-s
   <div class="row"><button class="p" id="lok" style="padding:14px;font-size:15px">Cargar lista</button><button class="s" id="lclr">Vaciar</button></div>
   <div class="msg" id="lmsg" style="margin-top:12px"></div></div>
  <div class="card"><h2 id="lcnt">Autorizados</h2><div class="wrap" style="max-height:260px"><table id="ltb"></table></div></div>
+ <div class="card"><h2 id="pcnt">✅ Autorizados permanentes</h2>
+  <p class="mu" style="margin-top:0">Entran todos los días hasta que los quites. No se borran al cambiar de turno.</p>
+  <textarea id="ptx" rows="3" placeholder="12345678, JUAN PEREZ&#10;23456789, ANA GOMEZ"></textarea>
+  <button class="p" id="pgo" style="padding:14px;font-size:15px">Agregar</button><div class="msg" id="pmsg" style="margin-top:12px"></div>
+  <div id="pl" style="margin-top:12px"></div></div>
 </section>
 
 <section id="t1">
@@ -121,7 +126,7 @@ label.l{display:block;font-size:12px;color:var(--mu);margin:2px 2px 6px;letter-s
 </section>
 
 <section id="t3" class="hide">
- <div class="card hide" id="pv"><h2>Turno anterior · guardado 24 hs</h2><p class="mu" id="pvt" style="margin-top:0"></p><div class="row"><button class="s" id="pvx">⬇ Excel</button><button class="s" id="pvp">⬇ PDF</button></div></div>
+ <div class="card hide" id="pv"><h2>Planillas anteriores · se guardan 24 hs</h2><div id="pvl"></div></div>
  <div class="card"><h2>Planilla del turno</h2>
   <div class="row" style="margin-bottom:12px"><button class="p" id="dl" style="padding:14px;font-size:15px">⬇ Excel</button><button class="p" id="dp" style="padding:14px;font-size:15px">⬇ PDF</button><button class="s" id="cp">📋 Copiar</button></div>
   <div class="wrap"><table id="tb"></table></div></div>
@@ -135,15 +140,21 @@ label.l{display:block;font-size:12px;color:var(--mu);margin:2px 2px 6px;letter-s
 <script>
 const $=id=>document.getElementById(id);
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const SH=7; // hora de cambio de turno (7 a 7)
-const today=()=>new Date(Date.now()-SH*36e5).toLocaleDateString('sv');
-const shiftLabel=day=>{const a=new Date(day+'T0'+SH+':00:00'),b=new Date(a.getTime()+864e5),f=x=>x.toLocaleDateString('es-AR',{day:'2-digit',month:'2-digit'});return f(a)+' 0'+SH+':00 a '+f(b)+' 0'+SH+':00'};
+const SH=7; // turnos: Diurno 07 a 19, Nocturno 19 a 07
+const shiftStart=t=>{const x=new Date(t),h=x.getHours();x.setMinutes(0,0,0);if(h>=19)x.setHours(19);else if(h>=7)x.setHours(7);else{x.setDate(x.getDate()-1);x.setHours(19)}return x};
+const sid=x=>x.toLocaleDateString('sv')+(x.getHours()==7?'-D':'-N');
+const today=()=>sid(shiftStart(Date.now()));
+const shiftStartOf=id=>new Date(id.slice(0,10)+'T'+(id.endsWith('D')?'07':'19')+':00:00');
+const prevIds=d=>{const a=shiftStartOf(d).getTime();return[sid(new Date(a-432e5)),sid(new Date(a-864e5))]};
+const shiftLabel=id=>{const a=shiftStartOf(id),b=new Date(a.getTime()+432e5),f=x=>x.toLocaleDateString('es-AR',{day:'2-digit',month:'2-digit'}),h=x=>String(x.getHours()).padStart(2,'0')+':00';return(id.endsWith('D')?'Diurno ':'Nocturno ')+f(a)+' '+h(a)+' a '+f(b)+' '+h(b)};
+const fname=id=>'F1_planilla_'+id.slice(0,10)+(id.endsWith('D')?'_Diurno':'_Nocturno');
+const hist=()=>S.hist||[],histRows=()=>hist().flatMap(h=>h.rows);
 const hora=()=>new Date().toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
 const fdate=d=>d.split('-').reverse().join('/');
 const HEAD=['DNI','Nombre y apellido','Tipo','Actividad','Patente','Ingreso','Salida'];
-let S={day:today(),list:{},rows:[],prev:null},mode='P',tab='t1',tipo='Obrero',lastD='',auto=0,pend=null,busy=0;
+let S={day:today(),list:{},rows:[],hist:[]},mode='P',tab='t1',tipo='Obrero',lastD='',auto=0,pend=null,busy=0;
 try{const r=localStorage.getItem('f1bank');if(r)S=JSON.parse(r)}catch(e){}
-S.people=S.people||{}; // tipo y actividad de cada DNI: queda guardado siempre, no se borra al cambiar de turno
+S.people=S.people||{};S.perm=S.perm||{}; // tipo y actividad de cada DNI: queda guardado siempre, no se borra al cambiar de turno
 const rid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const save=()=>{try{localStorage.setItem('f1bank',JSON.stringify(S))}catch(e){}try{window.SYNC&&SYNC.push()}catch(e){}};
 const msg=(id,t,ok)=>{try{navigator.vibrate&&navigator.vibrate(ok?60:[120,60,120])}catch(e){}const m=$(id);m.textContent=t;m.className='msg '+(ok?'ok':'no')};
@@ -164,7 +175,7 @@ function setCol(v){col=v||'';$('icol').querySelectorAll('button').forEach(b=>b.c
 $('icol').innerHTML=COLS.map(x=>`<button type="button" data-c="${x[0]}"><i style="background:${x[1]}"></i>${x[0]}</button>`).join('');
 $('icol').querySelectorAll('button').forEach(b=>b.onclick=()=>setCol(col==b.dataset.c?'':b.dataset.c));
 function clearPend(){if(pend)try{URL.revokeObjectURL(pend.url)}catch(e){}pend=null;$('ipht').classList.add('hide');$('ipht').removeAttribute('src');$('iphb').textContent='📷 Foto del auto (opcional)'}
-function dropPh(id){const u=S.rows.concat(S.prev?S.prev.rows:[]).some(r=>r.ph===id)||Object.values(S.people).some(p=>p.ph===id);if(!u)PH.del([id])}
+function dropPh(id){const u=S.rows.concat(histRows()).some(r=>r.ph===id)||Object.values(S.people).some(p=>p.ph===id);if(!u)PH.del([id])}
 $('iphb').onclick=()=>$('iphf').click();
 $('iphf').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
  try{const b=await shrink(f);clearPend();pend={blob:b,url:URL.createObjectURL(b)};$('ipht').src=pend.url;$('ipht').classList.remove('hide');$('iphb').textContent='📷 Cambiar foto del auto'}catch(x){msg('im','No pude leer la foto. Probá de nuevo.',0)}};
@@ -178,11 +189,11 @@ function lupas(){$('ilupa').classList.toggle('hide',num('idni').length<7);$('elu
 $('ilupa').onclick=()=>perfil(num('idni'));
 $('elupa').onclick=()=>perfil(num('edni'));
 function perfil(d){
- const prevRows=S.prev?S.prev.rows:[],rs=S.rows.concat(prevRows).filter(r=>r.dni==d),last=rs[rs.length-1]||{},p=S.people[d]||{},ins=inside(d);
- const nom=S.list[d]||last.nom||'',tp=p.tipo||last.tipo||'',act=p.act||last.act||'',nt=(ins&&ins.nt)||p.nt||last.nt||'';
+ const prevRows=histRows(),rs=S.rows.concat(prevRows).filter(r=>r.dni==d),last=rs[rs.length-1]||{},p=S.people[d]||{},ins=inside(d);
+ const nom=S.list[d]||(S.perm[d]||{}).nom||last.nom||'',tp=p.tipo||last.tipo||'',act=p.act||last.act||'',nt=(ins&&ins.nt)||p.nt||last.nt||'';
  const car=ins&&ins.pat!=='PEATON',pat=car?ins.pat:(p.pat||''),ph=car?ins.ph:(p.ph||''),cl=car?(ins.col||''):(p.col||'');
  openModal(`<h2>Perfil · DNI ${esc(d)}</h2>
- <div class="note"><b>${esc(nom||'Sin nombre guardado')}</b><span class="mu">${S.list[d]?'✔ Autorizado hoy':'✖ No está en la lista de hoy'}</span>${tp||act?`<div style="margin-top:6px">${esc(tp+(act?' · '+act:''))}</div>`:''}${ins?`<div style="margin-top:6px;color:var(--ok);font-weight:700">Adentro desde ${esc(ins.ing)}</div>`:''}</div>
+ <div class="note"><b>${esc(nom||'Sin nombre guardado')}</b><span class="mu">${S.list[d]?'✔ Autorizado hoy':S.perm[d]?'✔ Autorizado permanente':'✖ No está en la lista de hoy'}</span>${tp||act?`<div style="margin-top:6px">${esc(tp+(act?' · '+act:''))}</div>`:''}${ins?`<div style="margin-top:6px;color:var(--ok);font-weight:700">Adentro desde ${esc(ins.ing)}</div>`:''}</div>
  <h2>Notas</h2>${nt?`<div class="note"><div class="n2" style="margin-top:0">📝 ${esc(nt)}</div></div>`:'<p class="mu" style="margin-top:0">Sin notas guardadas.</p>'}
  ${pat?`<h2>Auto</h2><div class="note"><span class="plate">${esc(pat)}</span>${ph?`<img class="ph zoom" data-ph="${esc(ph)}" alt="Foto del auto" style="visibility:hidden">`:(cl?`<div class="carc">${carSvg(cl,84)}<span class="mu">Auto ${esc(cl.toLowerCase())}</span></div>`:'')}</div>`:''}
  ${rs.length?`<h2>Movimientos</h2>`+rs.slice(-6).reverse().map(r=>`<div class="li"><div class="t"><b>${esc(r.ing)} → ${r.sal?esc(r.sal):'ADENTRO'}</b><span>${esc(r.pat)}${prevRows.includes(r)?' · turno anterior':''}</span></div></div>`).join(''):''}
@@ -200,11 +211,15 @@ $('lf').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)ret
  catch(x){return msg('lmsg','No pude leer el archivo. Probá con CSV o pegá la lista.',0)}
  const n=parseList(txt);save();render();msg('lmsg',n?'✔ '+n+' DNI cargados desde '+f.name:'No encontré DNI en el archivo.',n)};
 $('lclr').onclick=()=>{if(confirm('¿Vaciar la lista de hoy?')){S.list={};save();render()}};
+// autorizados permanentes
+function plist(){const k=Object.keys(S.perm);$('pcnt').textContent='✅ Autorizados permanentes ('+k.length+')';$('pl').innerHTML=k.length?k.map(d=>`<div class="li"><div class="t"><b>${esc(S.perm[d].nom||'SIN NOMBRE')}</b><span>DNI ${esc(d)}${S.perm[d].f?' · desde '+esc(S.perm[d].f):''}</span></div><button class="s" data-q="${esc(d)}">Quitar</button></div>`).join(''):'<p class="mu">Todavía no hay nadie.</p>'}
+$('pgo').onclick=()=>{let n=0;const f=new Date().toLocaleDateString('es-AR');$('ptx').value.split(/\r?\n/).forEach(l=>{const m=l.match(/\d{7,9}/);if(!m)return;const d=m[0],nom=l.replace(d,' ').replace(/["';,\t|]+/g,' ').replace(/\s+/g,' ').trim().toUpperCase();S.perm[d]={nom:nom||(S.perm[d]||{}).nom||'',f:(S.perm[d]||{}).f||f};n++});if(!n)return msg('pmsg','No encontré ningún DNI.',0);$('ptx').value='';save();render();msg('pmsg','✔ '+n+' agregados como permanentes.',1)};
+$('pl').onclick=e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset.q;if(confirm('¿Quitar al DNI '+d+' de los permanentes?')){delete S.perm[d];save();render()}};
 // ingreso
 function setMode(m){mode=m;document.querySelectorAll('#seg button').forEach(x=>x.classList.toggle('on',x.dataset.m==m));$('ivh').classList.toggle('hide',m!='A')}
 document.querySelectorAll('#seg button').forEach(b=>b.onclick=()=>{setMode(b.dataset.m);if(mode=='A')$('ipat').focus()});
-$('igo').onclick=async()=>{if(busy)return;const d=num('idni');if(d.length<7)return msg('im','Escribí el DNI.',0);if(!Object.keys(S.list).length){msg('im','Primero cargá la lista de DNI del día.',0);return go('t0')}
- const n=S.list[d];
+$('igo').onclick=async()=>{if(busy)return;const d=num('idni');if(d.length<7)return msg('im','Escribí el DNI.',0);if(!Object.keys(S.list).length&&!Object.keys(S.perm).length){msg('im','Primero cargá la lista de DNI del día.',0);return go('t0')}
+ const n=S.list[d]||(S.perm[d]?(S.perm[d].nom||'SIN NOMBRE'):'');
  if(!n)return msg('im','✖ DNI '+d+' NO AUTORIZADO. No se registró.',0);
  if(inside(d))return msg('im','⚠ '+n+' ya figura adentro. Registrá primero su egreso.',0);
  let pat='PEATON';if(mode=='A'){pat=$('ipat').value.toUpperCase().replace(/[^A-Z0-9]/g,'');if(pat.length<6)return msg('im','Escribí la patente completa.',0);if(!pend&&!col)return msg('im','Sacale una foto al auto o elegí su color.',0)}
@@ -224,7 +239,7 @@ document.querySelectorAll('#tipo button').forEach(b=>b.onclick=()=>{setTipo(b.da
 $('iact').oninput=()=>{auto=0};$('inot').oninput=()=>{auto=0};
 function prefill(){const d=num('idni');if(d.length<7){lastD='';return}if(d===lastD)return;lastD=d;
  let p=S.people[d];
- if(!p){const all=S.rows.concat(S.prev?S.prev.rows:[]);for(let i=all.length-1;i>=0;i--)if(all[i].dni==d){p=all[i];break}}
+ if(!p){const all=S.rows.concat(histRows());for(let i=all.length-1;i>=0;i--)if(all[i].dni==d){p=all[i];break}}
  const pt=p&&p.pat&&p.pat!=='PEATON'?p.pat:'';
  if(p){setTipo(p.tipo||'Obrero');$('iact').value=p.act||'';$('ipat').value=pt;setCol(pt?p.col:'');setMode(p.m||(pt?'A':'P'));auto=1}
  else if(auto){setTipo('Obrero');$('iact').value='';$('ipat').value='';setCol('');setMode('P');auto=0}}
@@ -252,7 +267,7 @@ const nota=r=>r.nt?`<span class="x nt">📝 ${esc(r.nt)}</span>`:''; // las nota
 const aoa=()=>[HEAD].concat(S.rows.map(arr));
 function saveFile(name,data,mime){
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:mime}));a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000)}
-function download(day,rows){const data=[HEAD].concat(rows.map(arr)),base='F1_planilla_'+day;
+function download(day,rows){const data=[HEAD].concat(rows.map(arr)),base=fname(day);
  if(window.XLSX){const ws=XLSX.utils.aoa_to_sheet(data);ws['!cols']=[{wch:12},{wch:30},{wch:12},{wch:26},{wch:12},{wch:22},{wch:10}];const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Planilla');
   saveFile(base+'.xlsx',XLSX.write(wb,{bookType:'xlsx',type:'array'}),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')}
  else saveFile(base+'.csv','\ufeff'+data.map(r=>r.map(c=>'"'+String(c).replace(/"/g,'""')+'"').join(',')).join('\r\n'),'text/csv')}
@@ -264,24 +279,25 @@ function pdf(day,rows){
  d.setTextColor(50);d.text('Ingresos: '+n+'    Egresos: '+o+'    Sin egreso: '+(n-o)+'    Generado: '+new Date().toLocaleString('es-AR'),32,94);
  d.autoTable({startY:106,head:[HEAD],body:rows.map(r=>{const a=arr(r);a[6]=a[6]||'ADENTRO';return a}),styles:{fontSize:9,cellPadding:5},headStyles:{fillColor:[16,16,20],textColor:[216,180,95]},alternateRowStyles:{fillColor:[246,243,235]},margin:{left:32,right:32,bottom:36},
   didDrawPage:()=>{d.setFontSize(8);d.setTextColor(120);d.text('Pág. '+d.internal.getNumberOfPages(),W-32,H-18,{align:'right'})}});
- saveFile('F1_planilla_'+day+'.pdf',d.output('blob'),'application/pdf')}
+ saveFile(fname(day)+'.pdf',d.output('blob'),'application/pdf')}
 const need=()=>alert('Todavía no hay movimientos.');
 $('dl').onclick=()=>S.rows.length?download(S.day,S.rows):need();
 $('dp').onclick=()=>S.rows.length?pdf(S.day,S.rows):need();
-$('pvx').onclick=()=>S.prev&&download(S.prev.day,S.prev.rows);
-$('pvp').onclick=()=>S.prev&&pdf(S.prev.day,S.prev.rows);
+$('pvl').onclick=e=>{const b=e.target.closest('button');if(!b)return;const h=hist().find(x=>x.day==(b.dataset.x||b.dataset.p));if(h)b.dataset.x?download(h.day,h.rows):pdf(h.day,h.rows)};
 $('cp').onclick=async()=>{try{await navigator.clipboard.writeText(aoa().map(r=>r.join('\t')).join('\n'));alert('Copiado. Pegalo en Excel o Google Sheets.')}catch(e){alert('No se pudo copiar.')}};
 // cambio de turno: guarda el anterior 24 hs y arranca planilla limpia
 function rotate(){const t=Date.now();
- if(S.prev&&t>S.prev.exp){const used=new Set(S.rows.map(r=>r.ph).concat(Object.values(S.people).map(p=>p.ph)).filter(Boolean));PH.del(S.prev.rows.map(r=>r.ph).filter(p=>p&&!used.has(p)));S.prev=null;save()}
- if(S.day!==today()){const ins=S.rows.filter(r=>!r.sal);
-  if(S.rows.length)S.prev={day:S.day,rows:S.rows,exp:t+864e5};
-  S={day:today(),list:{},rows:ins.map(r=>{r.id=r.id||rid();return{id:'c'+today()+r.id,t:r.t||0,dni:r.dni,nom:r.nom,pat:r.pat,ph:r.ph,col:r.col,tipo:r.tipo,act:r.act,nt:r.nt,ing:r.ing,sal:'',c:1}}),prev:S.prev||null,people:S.people,upq:S.upq};save()}}
+ if(S.prev){S.hist=hist().concat(S.prev);delete S.prev}
+ const old=hist(),keep=old.filter(h=>t<h.exp);
+ if(keep.length<old.length){const used=new Set(S.rows.concat(keep.flatMap(h=>h.rows)).map(r=>r.ph).concat(Object.values(S.people).map(p=>p.ph)).filter(Boolean));PH.del(old.filter(h=>t>=h.exp).flatMap(h=>h.rows).map(r=>r.ph).filter(p=>p&&!used.has(p)));S.hist=keep;save()}
+ const nd=today();
+ if(S.day!==nd){const ins=S.rows.filter(r=>!r.sal),h=hist().concat(S.rows.length?[{day:S.day,rows:S.rows,exp:shiftStartOf(S.day).getTime()+432e5+864e5}]:[]);
+  S={day:nd,list:{},rows:ins.map(r=>{r.id=r.id||rid();return{id:'c'+nd+r.id,t:r.t||0,dni:r.dni,nom:r.nom,pat:r.pat,ph:r.ph,col:r.col,tipo:r.tipo,act:r.act,nt:r.nt,ing:r.ing,sal:'',c:1}}),hist:h,people:S.people,perm:S.perm,upq:S.upq};save()}}
 function render(){
  rotate();
- $('hoy').textContent='Turno '+shiftLabel(S.day);lupas();
- $('pv').classList.toggle('hide',!S.prev);
- if(S.prev)$('pvt').textContent=shiftLabel(S.prev.day)+' · '+S.prev.rows.length+' movimientos · disponible hasta '+new Date(S.prev.exp).toLocaleString('es-AR',{weekday:'short',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+ $('hoy').textContent=(S.day.endsWith('D')?'☀ ':'🌙 ')+shiftLabel(S.day);lupas();plist();
+ $('pv').classList.toggle('hide',!hist().length);
+ $('pvl').innerHTML=hist().slice().reverse().map(h=>`<div style="margin-bottom:12px"><b>${(h.day.endsWith('D')?'☀ ':'🌙 ')+shiftLabel(h.day)}</b><p class="mu" style="margin:2px 0 8px">${h.rows.length} movimientos · disponible hasta ${new Date(h.exp).toLocaleString('es-AR',{weekday:'short',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</p><div class="row"><button class="s" data-x="${h.day}">⬇ Excel</button><button class="s" data-p="${h.day}">⬇ PDF</button></div></div>`).join('');
  const L=Object.keys(S.list),A=S.rows.filter(r=>!r.sal);
  $('k1').textContent=S.rows.length;$('k2').textContent=S.rows.length-A.length;$('k3').textContent=A.length;$('k4').textContent=L.length;
  $('lcnt').textContent=L.length+' autorizados';
@@ -292,7 +308,7 @@ function render(){
  $('ein').innerHTML=AF.slice().reverse().map(r=>`<div class="li"><div class="a">${r.ph?`<img data-ph="${esc(r.ph)}" alt="" style="visibility:hidden">`:(r.pat=='PEATON'?'🚶':(r.col?carSvg(r.col,34):'🚗'))}</div><div class="t"><b>${esc(r.nom)}</b><span>DNI ${esc(r.dni)} · ${esc(r.pat)} · desde ${esc(r.ing)}</span>${extra(r)}${nota(r)}</div><button data-d="${esc(r.dni)}">EGRESO</button></div>`).join('')||'<span class="mu">No hay nadie adentro.</span>';
  $('ein').querySelectorAll('button').forEach(b=>b.onclick=()=>egreso(b.dataset.d,'em'));hydrate($('ein'));
  $('tb').innerHTML='<tr>'+HEAD.map(h=>`<th>${h}</th>`).join('')+'</tr>'+S.rows.slice().reverse().map(r=>`<tr><td>${esc(r.dni)}</td><td>${esc(r.nom)}</td><td>${esc(r.tipo||'')}</td><td>${esc(r.act||'')}</td><td>${esc(r.pat)}</td><td>${esc(r.ing)}${r.c?' ↩':''}</td><td>${r.sal?esc(r.sal):'<span class="badge">ADENTRO</span>'}</td></tr>`).join('')}
-PH.open();rotate();go(Object.keys(S.list).length?'t1':'t0');
+PH.open();rotate();go(Object.keys(S.list).length||Object.keys(S.perm).length?'t1':'t0');
 // escáner de DNI (PDF417 del dorso y QR)
 let stream=null,scanning=false;
 function parseDNI(t){t=String(t||'');
@@ -323,19 +339,19 @@ setInterval(()=>{if(S.day!==today())render()},20000);
 const SUPA_URL='https://mqjfaaotnptonrdperds.supabase.co',SUPA_KEY='sb_publishable_WzEG5gBzBeYDMMMC17nSqg_DEaXbvF_',DOM='@f1.app';
 (function(){
 const lg=$('lg'),ok=/^https:\/\//.test(SUPA_URL)&&!/^PEGAR/.test(SUPA_KEY),sb=ok&&window.supabase?supabase.createClient(SUPA_URL,SUPA_KEY):null;
-let on=0,timer=0,busyP=0,again=0,since={r:'',p:'',l:''},sday='';const SYN={p:{},l:{}},PV=new Map();
+let on=0,timer=0,busyP=0,again=0,since={r:'',p:'',l:'',b:''},sday='';const SYN={p:{},l:{},b:{}},PV=new Map();
 const norm=u=>u.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]/g,'');
 const H=r=>JSON.stringify([r.dni,r.nom,r.pat,r.ph||'',r.col||'',r.tipo||'',r.act||'',r.nt||'',r.ing,r.sal||'',r.c||0]);
 const toDb=(r,dia)=>({id:r.id,dia,t:r.t||0,dni:r.dni,nom:r.nom,pat:r.pat,ph:r.ph||'',col:r.col||'',tipo:r.tipo||'',act:r.act||'',nt:r.nt||'',ing:r.ing,sal:r.sal||'',c:r.c||0});
 const fromDb=x=>{const r={id:x.id,t:+x.t,dni:x.dni,nom:x.nom,pat:x.pat,ph:x.ph,col:x.col,tipo:x.tipo,act:x.act,nt:x.nt,ing:x.ing,sal:x.sal,c:x.c};r._h=H(r);return r};
-const pday=d=>{const x=new Date(d+'T12:00:00');x.setDate(x.getDate()-1);return x.toLocaleDateString('sv')};
 const net=v=>{const e=$('st');e.textContent=v?'☁':'⚠ sin conexión';e.style.color=v?'var(--ok)':'var(--no)'};
 const up=async(tb,a,k)=>{for(let i=0;i<a.length;i+=500){const{error}=await sb.from(tb).upsert(a.slice(i,i+500),k?{onConflict:k}:undefined);if(error)throw error}};
 function chk(){if(sday!==S.day){sday=S.day;since.r=since.l='';SYN.l={};PV.clear()}}
 async function pg(tb,f,key){let s=since[key],all=[];
  for(;;){let q=sb.from(tb).select('*').order('updated_at').limit(1000);q=f(q);if(s)q=q.gte('updated_at',s);const{data,error}=await q;if(error)throw error;all=all.concat(data);if(data.length<1000)break;s=data[data.length-1].updated_at}
  if(all.length)since[key]=new Date(new Date(all[all.length-1].updated_at).getTime()-5000).toISOString();return all}
-async function lp(){const ps=await pg('personas',q=>q,'p');ps.forEach(x=>{S.people[x.dni]=x.data;SYN.p[x.dni]=JSON.stringify(x.data)});return ps.length}
+const bv=x=>({nom:x.nom||'',f:x.fecha||''});
+async function lp(){const bs=await pg('permanentes',q=>q,'b');bs.forEach(x=>{if(x.activo){const v=bv(x);S.perm[x.dni]=v;SYN.b[x.dni]=JSON.stringify(v)}else{delete S.perm[x.dni];delete SYN.b[x.dni]}});const ps=await pg('personas',q=>q,'p');ps.forEach(x=>{S.people[x.dni]=x.data;SYN.p[x.dni]=JSON.stringify(x.data)});return ps.length+bs.length}
 function push(){if(!on)return;clearTimeout(timer);timer=setTimeout(doPush,500)}
 async function doPush(){timer=0;if(busyP){again=1;return}busyP=1;chk();
  try{
@@ -343,18 +359,20 @@ async function doPush(){timer=0;if(busyP){again=1;return}busyP=1;chk();
   S.rows.forEach(r=>{if(!r.id)r.id=rid()});
   const dr=S.rows.filter(r=>r._h!==H(r)),hs=dr.map(H);await up('registros',dr.map(r=>toDb(r,S.day)));dr.forEach((r,i)=>r._h=hs[i]);
   const pe=Object.keys(S.people).filter(k=>JSON.stringify(S.people[k])!==SYN.p[k]),ps=pe.map(k=>JSON.stringify(S.people[k]));await up('personas',pe.map(k=>({dni:k,data:S.people[k]})));pe.forEach((k,i)=>SYN.p[k]=ps[i]);
+  const be=Object.keys(S.perm).filter(k=>JSON.stringify(S.perm[k])!==SYN.b[k]).map(k=>({dni:k,nom:S.perm[k].nom||'',fecha:S.perm[k].f||'',activo:true})),br=Object.keys(SYN.b).filter(k=>!(k in S.perm)).map(k=>({dni:k,nom:'',fecha:'',activo:false}));
+  await up('permanentes',be.concat(br));be.forEach(x=>SYN.b[x.dni]=JSON.stringify(S.perm[x.dni]));br.forEach(x=>delete SYN.b[x.dni]);
   const ld=Object.keys(S.list).filter(k=>SYN.l[k]!==S.list[k]).map(k=>({dia:S.day,dni:k,nom:S.list[k],activo:true})),lr=Object.keys(SYN.l).filter(k=>!(k in S.list)).map(k=>({dia:S.day,dni:k,nom:SYN.l[k],activo:false}));
   await up('lista',ld.concat(lr),'dia,dni');ld.forEach(x=>SYN.l[x.dni]=x.nom);lr.forEach(x=>delete SYN.l[x.dni]);
   try{localStorage.setItem('f1bank',JSON.stringify(S))}catch(e){}net(1)}
  catch(e){net(0);setTimeout(push,15000)}
  busyP=0;if(again){again=0;push()}}
 async function pull(){if(!on||busyP||timer)return;chk();let ch=0;
- try{const d=S.day,pd=pday(d);
-  const rs=await pg('registros',q=>q.in('dia',[d,pd]),'r');
-  if(rs.length){const ix=new Map(S.rows.map((r,i)=>[r.id,i]));rs.forEach(x=>{const r=fromDb(x);if(x.dia==d){const i=ix.get(r.id);if(i==null)ix.set(r.id,S.rows.push(r)-1);else S.rows[i]=r}else PV.set(r.id,r)});S.rows.sort((a,b)=>(a.t||0)-(b.t||0));ch=1}
+ try{const d=S.day;
+  const rs=await pg('registros',q=>q.in('dia',[d].concat(prevIds(d))),'r');
+  if(rs.length){const ix=new Map(S.rows.map((r,i)=>[r.id,i]));rs.forEach(x=>{const r=fromDb(x);if(x.dia==d){const i=ix.get(r.id);if(i==null)ix.set(r.id,S.rows.push(r)-1);else S.rows[i]=r}else{r._d=x.dia;PV.set(r.id,r)}});S.rows.sort((a,b)=>(a.t||0)-(b.t||0));ch=1}
   if(await lp())ch=1;
   const ls=await pg('lista',q=>q.eq('dia',d),'l');ls.forEach(x=>{if(x.activo){S.list[x.dni]=x.nom;SYN.l[x.dni]=x.nom}else{delete S.list[x.dni];delete SYN.l[x.dni]}});if(ls.length)ch=1;
-  const exp=new Date(d+'T0'+SH+':00:00').getTime()+864e5;if(PV.size&&Date.now()<exp&&rs.length){S.prev={day:pd,rows:[...PV.values()].sort((a,b)=>(a.t||0)-(b.t||0)),exp}}
+  if(rs.length&&PV.size){const m=new Map(hist().map(h=>[h.day,h])),now=Date.now(),vs=[...PV.values()];prevIds(d).forEach(id=>{const rows=vs.filter(r=>r._d==id).sort((a,b)=>(a.t||0)-(b.t||0)),exp=shiftStartOf(id).getTime()+432e5+864e5;if(rows.length&&now<exp)m.set(id,{day:id,rows,exp})});S.hist=[...m.values()].filter(h=>now<h.exp).sort((a,b)=>a.day<b.day?-1:1)}
   net(1);if(ch){try{localStorage.setItem('f1bank',JSON.stringify(S))}catch(e){}render()}}
  catch(e){net(0)}}
 async function down(id){if(!on||!sb)return null;try{const{data,error}=await sb.storage.from('fotos').download(id);return error?null:data}catch(e){return null}}
@@ -364,7 +382,7 @@ async function enter(){lg.classList.add('hide');on=1;net(1);try{await lp()}catch
 async function login(){err('');const u=norm($('lgu').value),p=$('lgp').value;if(!u||!p)return err('Escribí usuario y contraseña.');
  if(!sb)return err('Sin conexión. Probá de nuevo.');
  const{error}=await sb.auth.signInWithPassword({email:u+DOM,password:p});
- if(error)return err(/fetch|network/i.test(error.message)?'Sin conexión. Probá de nuevo.':'Usuario o contraseña incorrectos.');
+ if(error)return err(/fetch|network/i.test(error.message)?'Sin conexión. Probá de nuevo.':'Usuario o contraseña incorrectos. ('+error.message+')');
  $('lgp').value='';enter()}
 $('lgb').onclick=login;$('lgu').onkeydown=e=>{if(e.key=='Enter')$('lgp').focus()};$('lgp').onkeydown=e=>{if(e.key=='Enter')login()};
 $('lo').onclick=async()=>{on=0;try{await sb.auth.signOut()}catch(e){}lg.classList.remove('hide');$('lgp').value=''};
